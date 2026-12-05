@@ -73,6 +73,27 @@ pub struct R2Client {
 }
 
 impl R2Client {
+    async fn object_stream(&self, key: &str) -> AppResult<ByteStream> {
+        let resp = self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await
+            .map_err(|error| {
+                if error
+                    .as_service_error()
+                    .is_some_and(|service| service.is_no_such_key())
+                {
+                    AppError::ObjectNotFound(key.to_string())
+                } else {
+                    AppError::R2(format!("get_object failed for key {key}"))
+                }
+            })?;
+        Ok(resp.body)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn new(
         endpoint: Option<String>,
@@ -177,25 +198,8 @@ impl ObjectStore for R2Client {
     }
 
     async fn get_object(&self, key: &str) -> AppResult<Bytes> {
-        let resp = self
-            .client
-            .get_object()
-            .bucket(&self.bucket)
-            .key(key)
-            .send()
-            .await
-            .map_err(|error| {
-                if error
-                    .as_service_error()
-                    .is_some_and(|service| service.is_no_such_key())
-                {
-                    AppError::ObjectNotFound(key.to_string())
-                } else {
-                    AppError::R2(format!("get_object failed for key {key}"))
-                }
-            })?;
-        let body = resp
-            .body
+        let stream = self.object_stream(key).await?;
+        let body = stream
             .collect()
             .await
             .map_err(|e| AppError::R2(e.to_string()))?;
@@ -203,24 +207,8 @@ impl ObjectStore for R2Client {
     }
 
     async fn get_object_to_path(&self, key: &str, path: &Path) -> AppResult<String> {
-        let resp = self
-            .client
-            .get_object()
-            .bucket(&self.bucket)
-            .key(key)
-            .send()
-            .await
-            .map_err(|error| {
-                if error
-                    .as_service_error()
-                    .is_some_and(|service| service.is_no_such_key())
-                {
-                    AppError::ObjectNotFound(key.to_string())
-                } else {
-                    AppError::R2(format!("get_object failed for key {key}"))
-                }
-            })?;
-        let mut body = resp.body;
+        let stream = self.object_stream(key).await?;
+        let mut body = stream;
         let mut file = tokio::fs::File::create(path).await.map_err(AppError::Io)?;
         let mut hasher = Sha256::new();
         while let Some(chunk) = body
@@ -277,8 +265,12 @@ impl ObjectStore for R2Client {
     }
 
     async fn verify_object(&self, key: &str, expected_sha256: &str) -> AppResult<bool> {
-        let data = self.get_object(key).await?;
-        let actual = crate::hasher::sha256_bytes(&data);
+        let mut stream = self.object_stream(key).await?;
+        let mut digest = Sha256::new();
+        while let Some(chunk) = stream.try_next().await.map_err(|e| AppError::R2(e.to_string()))? {
+            digest.update(&chunk);
+        }
+        let actual = hex::encode(digest.finalize());
         if actual != expected_sha256 {
             tracing::warn!(key, expected = expected_sha256, got = %actual, "checksum mismatch");
             return Ok(false);
