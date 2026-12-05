@@ -1624,6 +1624,15 @@ components:
         reason: { type: string }
 
     DirtyProblemRequest:
+      allOf:
+        - $ref: '#/components/schemas/DirtyCatalog'
+        - type: object
+          properties:
+            catalog:
+              anyOf:
+                - $ref: '#/components/schemas/DirtyCatalog'
+                - type: 'null'
+    DirtyCatalog:
       type: object
       required: [code]
       properties:

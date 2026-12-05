@@ -348,9 +348,10 @@ export async function markProblemDirtyIdempotent(
     schemaVersion: number;
     catalogState?: string;
   },
+  supplied = { owner: true, manual: true, mirror: true, root: true, quota: true },
 ): Promise<{ problem: ProblemT; mutated: boolean }> {
   const catalogState = problem.catalogState === 'deleted' ? 'deleted' : 'present';
-  const fingerprint = stableFingerprint({
+  const identity = {
     external_id: problem.externalId,
     code: problem.code,
     owner_organization: problem.ownerOrganization,
@@ -360,7 +361,8 @@ export async function markProblemDirtyIdempotent(
     quota_bytes: problem.quotaBytes,
     schema_version: problem.schemaVersion,
     catalog_state: catalogState,
-  });
+  };
+  const fingerprint = stableFingerprint({ ...identity, supplied });
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -403,7 +405,8 @@ export async function markProblemDirtyIdempotent(
         [idempotencyKey],
       );
       const row = existing.rows[0];
-      if (!row || row.request_fingerprint !== fingerprint || row.target_id !== problem.externalId) {
+      if (!row || row.target_id !== problem.externalId ||
+          (row.request_fingerprint !== fingerprint && row.request_fingerprint !== stableFingerprint(identity))) {
         throw new IdempotencyConflictError();
       }
       const replay = await client.query('SELECT * FROM problems WHERE external_id = $1', [row.response_problem_id ?? problem.externalId]);
@@ -417,11 +420,11 @@ export async function markProblemDirtyIdempotent(
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'deleted', false, NULL, 0, false, now())
          ON CONFLICT (external_id) DO UPDATE SET
            code = EXCLUDED.code,
-           owner_organization = EXCLUDED.owner_organization,
-           is_manually_managed = EXCLUDED.is_manually_managed,
-           mirror_of = EXCLUDED.mirror_of,
-           mirror_root = EXCLUDED.mirror_root,
-           quota_bytes = EXCLUDED.quota_bytes,
+           owner_organization = CASE WHEN $9 THEN EXCLUDED.owner_organization ELSE problems.owner_organization END,
+           is_manually_managed = CASE WHEN $10 THEN EXCLUDED.is_manually_managed ELSE problems.is_manually_managed END,
+           mirror_of = CASE WHEN $11 THEN EXCLUDED.mirror_of ELSE problems.mirror_of END,
+           mirror_root = CASE WHEN $12 THEN EXCLUDED.mirror_root ELSE problems.mirror_root END,
+           quota_bytes = CASE WHEN $13 THEN EXCLUDED.quota_bytes ELSE problems.quota_bytes END,
            schema_version = EXCLUDED.schema_version,
            catalog_state = 'deleted',
            dirty = false,
@@ -433,11 +436,11 @@ export async function markProblemDirtyIdempotent(
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'present', true, NULL, 1, true, now())
          ON CONFLICT (external_id) DO UPDATE SET
            code = EXCLUDED.code,
-           owner_organization = EXCLUDED.owner_organization,
-           is_manually_managed = EXCLUDED.is_manually_managed,
-           mirror_of = EXCLUDED.mirror_of,
-           mirror_root = EXCLUDED.mirror_root,
-           quota_bytes = EXCLUDED.quota_bytes,
+           owner_organization = CASE WHEN $9 THEN EXCLUDED.owner_organization ELSE problems.owner_organization END,
+           is_manually_managed = CASE WHEN $10 THEN EXCLUDED.is_manually_managed ELSE problems.is_manually_managed END,
+           mirror_of = CASE WHEN $11 THEN EXCLUDED.mirror_of ELSE problems.mirror_of END,
+           mirror_root = CASE WHEN $12 THEN EXCLUDED.mirror_root ELSE problems.mirror_root END,
+           quota_bytes = CASE WHEN $13 THEN EXCLUDED.quota_bytes ELSE problems.quota_bytes END,
            schema_version = EXCLUDED.schema_version,
            catalog_state = 'present',
            dirty = true,
@@ -451,6 +454,7 @@ export async function markProblemDirtyIdempotent(
       [
         problem.externalId, problem.code, problem.ownerOrganization, problem.isManuallyManaged,
         problem.mirrorOf, problem.mirrorRoot, problem.quotaBytes, problem.schemaVersion,
+        supplied.owner, supplied.manual, supplied.mirror, supplied.root, supplied.quota,
       ],
     );
     let problemRow = rows[0];

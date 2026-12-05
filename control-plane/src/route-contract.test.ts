@@ -753,7 +753,7 @@ describe('runtime route contracts', () => {
     expect(pool.jobs).toEqual(['scan', 'snapshot']);
   });
 
-  it('dirty delete tombstone does not resurrect or schedule snapshot jobs', async () => {
+  it.each([true, false])('dirty delete tombstone respects nested catalog: %s', async (nested) => {
     const app = Fastify({ logger: false });
     const pool = new DirtyEndpointPool();
     await buildRoutes(app, { pool: pool as any, env, rust: rust as any });
@@ -762,7 +762,7 @@ describe('runtime route contracts', () => {
       method: 'POST',
       url: '/api/v1/problems/p1/dirty',
       headers: { authorization: `Bearer ${token}`, 'idempotency-key': 'idem-delete' },
-      payload: { external_id: 'p1', code: 'sum', event_kind: 'delete', catalog_state: 'deleted', schema_version: 1 },
+      payload: { external_id: 'p1', code: 'sum', ...(nested ? { catalog: { external_id: 'p1', code: 'sum', event_kind: 'delete' } } : { event_kind: 'delete' }), schema_version: 1 },
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ external_id: 'p1', catalog_state: 'deleted', dirty: false });

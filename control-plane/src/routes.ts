@@ -474,12 +474,25 @@ export async function buildRoutes(app: FastifyInstance, ctx: AppContext): Promis
     if (!key) return;
     const { externalId } = req.params as { externalId: string };
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const catalog = catalogProblemFrom(body, externalId);
+    const nested = body.catalog as Record<string, unknown> | null | undefined;
+    const fields = { ...body, ...nested };
+    if (nested && (nested.code !== body.code || [body.external_id, body.problem_pk, nested.external_id, nested.problem_pk]
+      .some(id => id != null && String(id) !== externalId))) {
+      return reply.code(400).send({ code: 'bad_request', message: 'Conflicting catalog identity', retryable: false, request_id: getRequestId(req) });
+    }
+    const catalog = catalogProblemFrom(fields, externalId);
+    const supplied = {
+      owner: ['owner_organization', 'owner_external_id', 'owner_organization_id'].some(key => key in fields),
+      manual: 'is_manually_managed' in fields,
+      mirror: 'mirror_of' in fields || 'mirror_of_external_id' in fields,
+      root: ['mirror_root', 'mirror_root_external_id', 'mirror_of', 'mirror_of_external_id'].some(key => key in fields),
+      quota: 'quota_bytes' in fields,
+    };
     if (catalog.externalId !== externalId) {
       return reply.code(400).send({ code: 'bad_request', message: 'Path externalId must match body external_id/problem_pk', retryable: false, request_id: getRequestId(req) });
     }
     try {
-      const result = await db.markProblemDirtyIdempotent(ctx.pool, key, getAuth(req).sub, catalog);
+      const result = await db.markProblemDirtyIdempotent(ctx.pool, key, getAuth(req).sub, catalog, supplied);
       const jobs = result.problem.dirty
         ? await db.scheduleAutoSnapshotJobs(ctx.pool, result.problem, getAuth(req).sub)
         : null;

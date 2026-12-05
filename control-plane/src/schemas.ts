@@ -341,7 +341,7 @@ export const ProblemActionRequest = Type.Object({
 });
 export type ProblemActionRequestT = Static<typeof ProblemActionRequest>;
 
-export const DirtyProblemRequest = Type.Object({
+const DirtyCatalog = Type.Object({
   external_id: Type.Optional(Type.String()),
   problem_pk: Type.Optional(Type.Union([Type.String(), Type.Number()])),
   code: Type.String(),
@@ -363,6 +363,10 @@ export const DirtyProblemRequest = Type.Object({
     mirror: 'mirror',
     deleted: 'deleted',
   })),
+});
+export const DirtyProblemRequest = Type.Object({
+  ...DirtyCatalog.properties,
+  catalog: Type.Optional(Type.Union([Type.Null(), DirtyCatalog])),
 });
 export type DirtyProblemRequestT = Static<typeof DirtyProblemRequest>;
 

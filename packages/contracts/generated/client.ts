@@ -242,7 +242,11 @@ export interface JobActionRequest {
   reason?: string;
 }
 
-export interface DirtyProblemRequest {
+export interface DirtyProblemRequest extends DirtyCatalog {
+  catalog?: DirtyCatalog | null;
+}
+
+export interface DirtyCatalog {
   external_id?: string;
   problem_pk?: string | number;
   code: string;
