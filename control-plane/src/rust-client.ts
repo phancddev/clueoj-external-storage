@@ -182,6 +182,10 @@ export class RustClient {
     return this.post('/internal/objects:delete', { object_key: objectKey, fencing_token: fencingToken });
   }
 
+  async presignBatch(problemId: string, paths: string[], ttl: number): Promise<Record<string, RustPresignResult>> {
+    return this.post('/internal/presign-batch', { problem_external_id: problemId, paths, ttl_seconds: ttl });
+  }
+
   async presign(problemExternalId: string, ttlSeconds?: number, path?: string): Promise<RustPresignResult> {
     return this.post('/internal/presign', { problem_external_id: problemExternalId, ttl_seconds: ttlSeconds, path });
   }

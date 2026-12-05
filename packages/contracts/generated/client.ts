@@ -501,6 +501,10 @@ export class StorageClient {
     return this.request('GET', '/api/v1/audit-events', { query: params });
   }
 
+  downloadBatch(req: { problem_external_id: string; paths: string[]; ttl_seconds?: number }): Promise<Record<string, DownloadResponse>> {
+    return this.request('POST', '/api/v1/downloads/batch', { body: req });
+  }
+
   download(req: DownloadRequest, idempotencyKey: string): Promise<DownloadResponse> {
     return this.request('POST', '/api/v1/downloads', { body: req, idempotencyKey });
   }

@@ -39,6 +39,7 @@ pub fn router(state: AppState) -> Router {
         .route("/internal/reconcile", post(reconcile_catalog))
         .route("/internal/problems/:code/usage", get(get_problem_usage))
         .route("/internal/presign", post(presign_download))
+        .route("/internal/presign-batch", post(presign_batch))
         .with_state(state)
 }
 
@@ -441,6 +442,23 @@ async fn presign_download(
         Some(path) => mgr.presign_download_path(&req.problem_external_id, path, ttl).await?,
     };
     Ok(Json(result))
+}
+
+#[derive(Deserialize)]
+struct PresignBatchReq {
+    problem_external_id: String,
+    ttl_seconds: Option<u64>,
+    paths: Vec<String>,
+}
+
+async fn presign_batch(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<PresignBatchReq>,
+) -> AppResult<Json<std::collections::BTreeMap<String, PresignResult>>> {
+    check_token(&headers, &s.internal_token)?;
+    let manager = SnapshotManager::new(s.db.clone(), s.store.clone());
+    Ok(Json(manager.presign_paths(&req.problem_external_id, req.paths, req.ttl_seconds.map(Duration::from_secs)).await?))
 }
 
 #[derive(Deserialize)]

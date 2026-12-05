@@ -13,7 +13,7 @@ import {
 import {
   LoginRequest, LoginResponse, ReconcileRequest, SyncChangesResponse, Paginated,
   Problem, ProblemUsage, ProblemFilesResponse, OrganizationUsage, Snapshot, Job, Orphan, AuditEvent,
-  DownloadRequest, DownloadResponse, HealthResponse, Volume, AcceptedJobResponse,
+  DownloadBatchRequest, DownloadBatchResponse, DownloadRequest, DownloadResponse, HealthResponse, Volume, AcceptedJobResponse,
   DirtyProblemRequest, EnsureReadyResponse,
   ServiceTokenRequest, ServiceTokenResponse,
   ErrorResponse, RestoreDryRunResponse,
@@ -927,6 +927,19 @@ export async function buildRoutes(app: FastifyInstance, ctx: AppContext): Promis
   // ======================================================================
   // DOWNLOADS (direct R2 presign - NO byte proxying)
   // ======================================================================
+  app.post('/api/v1/downloads/batch', { schema: { body: DownloadBatchRequest, response: { 200: DownloadBatchResponse, default: ErrorResponse } } }, async (req, reply) => {
+    if (!requireScopes(req, reply, 'downloads:issue')) return;
+    const body = req.body as { problem_external_id: string; paths: string[]; ttl_seconds?: number };
+    const ttl = Math.min(body.ttl_seconds ?? ctx.env.presignTtlSeconds, 300);
+    try {
+      const urls = await ctx.rust.presignBatch(body.problem_external_id, body.paths, ttl);
+      await audit(ctx, req, 'download.batch_issued', { problemId: body.problem_external_id, metadata: { files: body.paths.length, ttl_seconds: ttl } });
+      return reply.send(Object.fromEntries(Object.entries(urls).map(([path, url]) => [path, { ...url, method: 'GET' }])));
+    } catch (err) {
+      return sendJobError(reply, err, getRequestId(req));
+    }
+  });
+
   app.post('/api/v1/downloads', { schema: { body: DownloadRequest, response: { 200: DownloadResponse, default: ErrorResponse } } }, async (req, reply) => {
     if (!requireScopes(req, reply, 'downloads:issue')) return;
     const body = req.body as { problem_external_id: string; ttl_seconds?: number; path?: string };

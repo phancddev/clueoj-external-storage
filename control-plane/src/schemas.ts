@@ -242,6 +242,12 @@ export const DownloadRequest = Type.Object({
   // single manifest file instead of the canonical archive.
   path: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
 });
+export const DownloadBatchRequest = Type.Object({
+  problem_external_id: DownloadRequest.properties.problem_external_id,
+  ttl_seconds: DownloadRequest.properties.ttl_seconds,
+  paths: Type.Array(Type.String({ minLength: 1, maxLength: 512 }), { minItems: 1, maxItems: 100, uniqueItems: true }),
+});
+export const DownloadBatchResponse = Type.Record(Type.String(), DownloadResponse);
 export type DownloadRequestT = Static<typeof DownloadRequest>;
 
 // ===========================================================================

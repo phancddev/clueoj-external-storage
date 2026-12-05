@@ -916,13 +916,38 @@ impl SnapshotManager {
         rel_path: &str,
         ttl: Option<std::time::Duration>,
     ) -> AppResult<PresignResult> {
+        let manifest = self.ready_download_manifest(problem_id).await?;
+        presign_file_from_manifest(self.store.as_ref(), &manifest, rel_path, ttl).await
+    }
+
+    async fn ready_download_manifest(&self, problem_id: &str) -> AppResult<Manifest> {
         let gen = self.resolve_ready_generation(problem_id, 0).await?;
         let mkey = manifest_key(problem_id, gen);
         let manifest_bytes = self.store.get_object(&mkey).await?;
         let manifest: Manifest = serde_json::from_slice(&manifest_bytes)
             .map_err(|e| AppError::Internal(format!("manifest parse: {e}")))?;
         validate_manifest(&manifest, problem_id, gen)?;
-        presign_file_from_manifest(self.store.as_ref(), &manifest, rel_path, ttl).await
+        Ok(manifest)
+    }
+
+    pub async fn presign_paths(
+        &self,
+        problem_id: &str,
+        paths: Vec<String>,
+        ttl: Option<std::time::Duration>,
+    ) -> AppResult<std::collections::BTreeMap<String, PresignResult>> {
+        if paths.is_empty() || paths.len() > 100 {
+            return Err(AppError::ManifestIntegrity("expected 1 to 100 file paths".into()));
+        }
+        let manifest = self.ready_download_manifest(problem_id).await?;
+        let manifest = &manifest;
+        stream::iter(paths.into_iter().map(|path| async move {
+            let result = presign_file_from_manifest(self.store.as_ref(), manifest, &path, ttl).await?;
+            Ok::<_, AppError>((path, result))
+        }))
+        .buffer_unordered(8)
+        .try_collect()
+        .await
     }
 
     async fn problem_code(&self, problem_id: &str) -> AppResult<Option<String>> {
