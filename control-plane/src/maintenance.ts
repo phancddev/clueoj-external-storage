@@ -25,7 +25,7 @@ export class MaintenanceScheduler {
 
   start(): void {
     if (this.running || this.timer) return;
-    this.schedule(0);
+    this.schedule(MAINTENANCE_INTERVAL_MS);
     this.scheduleReschedule(RESCHEDULE_INTERVAL_MS);
   }
 

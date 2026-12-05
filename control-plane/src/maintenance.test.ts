@@ -24,6 +24,23 @@ function dependencies(eligible: boolean) {
 }
 
 describe('maintenance scheduler', () => {
+  it('starts backups before the first hourly retention sweep', async () => {
+    vi.useFakeTimers();
+    const deps = dependencies(false);
+    const scheduler = new MaintenanceScheduler({} as Pool, deps);
+    try {
+      scheduler.start();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(deps.scheduleDirtySnapshotBatch).toHaveBeenCalledOnce();
+      expect(deps.purgeTerminalJobs).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(59 * 60_000);
+      expect(deps.purgeTerminalJobs).toHaveBeenCalledOnce();
+    } finally {
+      await scheduler.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it('applies retention without creating an empty GC job', async () => {
     const deps = dependencies(false);
     const scheduler = new MaintenanceScheduler({} as Pool, deps);
