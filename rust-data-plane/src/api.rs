@@ -137,7 +137,7 @@ async fn problem_readiness(
         }
     };
     if let Some((saved, canonical, _)) = crate::db::cached_tree(&s.db, code).await? {
-        if saved == before {
+        if saved == before && canonical.is_some() {
             let generation: Option<i64> = sqlx::query_scalar(
                 "SELECT generation::BIGINT FROM snapshots WHERE problem_id = $1 \
                  AND state = 'ready' ORDER BY generation DESC LIMIT 1",

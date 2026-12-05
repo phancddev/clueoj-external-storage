@@ -291,15 +291,26 @@ pub fn canonical_download_path_from_folder(folder: &Path, files: &[FileEntry]) -
 }
 
 fn parse_init_archive(init_yml: &str) -> Option<String> {
-    for raw in init_yml.lines() {
-        let line = raw.trim();
-        let Some(value) = line.strip_prefix("archive:") else {
-            continue;
-        };
-        let value = value.trim().trim_matches('"').trim_matches('\'');
-        if paths::validate_relative_path(value).is_ok() {
-            return Some(value.replace('\\', "/"));
-        }
+    #[derive(serde::Deserialize)]
+    struct Init {
+        archive: String,
     }
-    None
+    let init: Init = serde_yaml_ng::from_str(init_yml).ok()?;
+    let path = init.archive.replace('\\', "/");
+    paths::validate_relative_path(&path).ok()?;
+    Some(path)
+}
+
+#[cfg(test)]
+mod init_tests {
+    use super::parse_init_archive;
+
+    #[test]
+    fn parses_yaml_escaped_archive_names() {
+        assert_eq!(
+            parse_init_archive(r#"archive: "B\xE0i_\u0111.zip" # comment"#).as_deref(),
+            Some("Bài_đ.zip")
+        );
+        assert_eq!(parse_init_archive("archive: '../outside.zip'"), None);
+    }
 }
