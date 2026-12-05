@@ -1952,7 +1952,7 @@ export async function listOrphans(
 // ===========================================================================
 
 export async function getSyncChanges(
-  pool: Pool, opts: { cursor?: string; limit: number },
+  pool: Pool, opts: { cursor?: string; limit: number; until?: string },
 ): Promise<{ schema_version: number; changes: SyncChangeT[]; next_cursor: string | null; has_more: boolean }> {
   const limit = Math.min(opts.limit, 500);
   const params: unknown[] = [];
@@ -1963,6 +1963,12 @@ export async function getSyncChanges(
     cursorCond = ` WHERE (GREATEST(p.observed_at, COALESCE(pu.observed_at, p.observed_at)), p.external_id) > ($${paramIdx}::timestamptz, $${paramIdx + 1})`;
     params.push(c.updated_at, c.external_id);
     paramIdx += 2;
+  }
+  if (opts.until) {
+    cursorCond += (cursorCond ? ' AND ' : ' WHERE ') +
+      `GREATEST(p.observed_at, pu.observed_at) <= $${paramIdx}::timestamptz`;
+    params.push(opts.until);
+    paramIdx++;
   }
   const sql = `
     SELECT p.*, pu.*, snap.has_canonical_archive,

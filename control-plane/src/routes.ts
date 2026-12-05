@@ -421,7 +421,11 @@ export async function buildRoutes(app: FastifyInstance, ctx: AppContext): Promis
     if (!requireScopes(req, reply, 'read')) return;
     const cursor = (req.query as { cursor?: string }).cursor;
     const limit = parseLimit((req.query as { limit?: string }).limit, 100, 500);
-    const result = await db.getSyncChanges(ctx.pool, { cursor, limit });
+    const { until } = req.query as { until?: string };
+    if (until && !Number.isFinite(Date.parse(until))) {
+      return reply.code(400).send({ code: 'bad_request', message: 'Invalid sync cutoff', retryable: false, request_id: getRequestId(req) });
+    }
+    const result = await db.getSyncChanges(ctx.pool, { cursor, limit, until });
     reply.send(result);
   });
 
