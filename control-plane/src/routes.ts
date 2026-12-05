@@ -656,6 +656,12 @@ export async function buildRoutes(app: FastifyInstance, ctx: AppContext): Promis
     }
   });
 
+  app.get('/api/v1/eviction-clock', async (req, reply) => {
+    if (!requireScopes(req, reply, 'mutate')) return;
+    const { rows } = await ctx.pool.query("SELECT clock_timestamp()::text AS idle_before");
+    return reply.send(rows[0]);
+  });
+
   app.post('/api/v1/problems/:externalId/evict', { schema: { response: { 202: AcceptedJobResponse, default: ErrorResponse } } }, async (req, reply) => {
     if (!requireScopes(req, reply, 'mutate')) return;
     const { externalId } = req.params as { externalId: string };

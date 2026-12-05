@@ -1288,7 +1288,7 @@ export async function touchProblemAccess(pool: Pool, problemId: string): Promise
     );
     await client.query(
       `UPDATE problem_usage
-       SET last_accessed_at = now()
+       SET last_accessed_at = clock_timestamp()
        WHERE problem_id = $1`,
       [problemId],
     );
