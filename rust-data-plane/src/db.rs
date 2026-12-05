@@ -225,6 +225,19 @@ pub async fn upsert_missing_usage(pool: &PgPool, problem_id: &str) -> AppResult<
                           WHERE s.problem_id = problem_usage.problem_id
                             AND s.state = 'ready'
                           ORDER BY s.generation DESC LIMIT 1), 0))
+        WHERE problem_usage.local_status IS DISTINCT FROM 'missing'
+           OR problem_usage.allocated_bytes <> 0
+           OR problem_usage.auxiliary_bytes <> 0
+           OR problem_usage.stale
+           OR EXISTS (
+               SELECT 1 FROM (
+                   SELECT total_bytes, file_count FROM snapshots
+                   WHERE problem_id = $1 AND state = 'ready'
+                   ORDER BY generation DESC LIMIT 1
+               ) latest
+               WHERE latest.total_bytes > LEAST(problem_usage.logical_bytes, problem_usage.archive_bytes)
+                  OR latest.file_count > problem_usage.file_count
+           )
         "#,
     )
     .bind(problem_id)
