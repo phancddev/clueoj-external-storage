@@ -167,7 +167,8 @@ async fn snapshot_dirty_code(
         return Ok(());
     }
     let mut scan = scanner::scan_problem_folder(root, code)?;
-    if scanner::canonical_download_path_from_folder(&folder, &scan.files).is_some() {
+    if scanner::canonical_download_path_from_folder(&folder, &scan.files).is_some()
+        || scanner::has_complete_loose_tests(&folder, &scan.files) {
         if let Some((problem_id, generation)) =
             db::ready_snapshot_matches_scan_by_code(db, code, &scan).await?
         {

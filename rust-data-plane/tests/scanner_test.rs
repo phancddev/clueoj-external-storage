@@ -9,6 +9,23 @@ use rust_data_plane::scanner::{
 use std::fs;
 
 #[test]
+fn loose_tests_require_every_declared_file_and_no_missing_archive() {
+    use rust_data_plane::scanner::has_complete_loose_tests;
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("loose");
+    fs::create_dir(&folder).unwrap();
+    let config = "test_cases:\n- batched:\n  - {in: one.in, out: one.out}\n";
+    fs::write(folder.join("init.yml"), config).unwrap();
+    fs::write(folder.join("one.in"), "1").unwrap();
+    let usable = || has_complete_loose_tests(&folder, &scan_problem_folder(root.path(), "loose").unwrap().files);
+    assert!(!usable());
+    fs::write(folder.join("one.out"), "2").unwrap();
+    assert!(usable());
+    fs::write(folder.join("init.yml"), format!("archive: missing.zip\n{config}")).unwrap();
+    assert!(!usable());
+}
+
+#[test]
 fn tree_fingerprint_detects_nested_changes_without_content_hashing() {
     let root = tempfile::tempdir().unwrap();
     let folder = root.path().join("sum");

@@ -1965,13 +1965,14 @@ export async function getSyncChanges(
     paramIdx += 2;
   }
   const sql = `
-    SELECT p.*, pu.*,
+    SELECT p.*, pu.*, snap.has_canonical_archive,
       p.observed_at AS p_observed_at, pu.observed_at AS pu_observed_at,
       GREATEST(p.observed_at, pu.observed_at) AS updated_at,
       to_char(GREATEST(p.observed_at, pu.observed_at) AT TIME ZONE 'UTC',
               'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_timestamp
     FROM problems p
     LEFT JOIN problem_usage pu ON pu.problem_id = p.external_id
+    LEFT JOIN snapshots snap ON snap.problem_id = p.external_id AND snap.generation = pu.snapshot_generation AND snap.state = 'ready'
     ${cursorCond}
     ORDER BY updated_at ASC, p.external_id ASC
     LIMIT $${paramIdx}`;
@@ -1998,7 +1999,7 @@ function rowToSyncChange(r: Record<string, unknown>): SyncChangeT {
     catalog_state: String(r.catalog_state),
     event_kind: r.catalog_state === 'missing' || r.catalog_state === 'deleted' ? 'delete' : 'upsert',
     schema_version: 1,
-    downloadable: String(r.r2_status ?? 'none').toLowerCase() === 'ready' && r.snapshot_generation !== null && r.snapshot_generation !== undefined,
+    downloadable: r.has_canonical_archive !== false && String(r.r2_status ?? 'none').toLowerCase() === 'ready' && r.snapshot_generation !== null && r.snapshot_generation !== undefined,
     quota_bytes: r.quota_bytes === null || r.quota_bytes === undefined ? null : int8(r.quota_bytes),
     logical_bytes: int8(r.logical_bytes ?? 0),
     allocated_bytes: int8(r.allocated_bytes ?? 0),

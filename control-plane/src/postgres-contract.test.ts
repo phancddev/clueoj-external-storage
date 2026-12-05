@@ -34,6 +34,7 @@ describe.runIf(enabled)('PostgreSQL concurrency contracts', () => {
       '011_fix_snapshot_backoff_classification.sql',
       '012_problem_tree_cache.sql',
       '013_snapshot_retry_version.sql',
+      '014_snapshot_archive.sql',
     ]) {
       if (name === '008_snapshot_retention_gc.sql') {
         await pool.query(

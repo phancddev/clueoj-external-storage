@@ -290,6 +290,58 @@ pub fn canonical_download_path_from_folder(folder: &Path, files: &[FileEntry]) -
     None
 }
 
+/// Check explicit loose test cases against the scanned files, including nested batches.
+pub fn has_complete_loose_tests(folder: &Path, files: &[FileEntry]) -> bool {
+    use serde_yaml_ng::Value;
+
+    fn helpers_present(node: &Value, files: &HashSet<&str>) -> bool {
+        for key in ["custom_checker", "custom_judge"] {
+            if let Some(path) = node.get(key) {
+                if !path.as_str().is_some_and(|p| files.contains(p)) { return false; }
+            }
+        }
+        for key in ["checker", "interactor"] {
+            let Some(helper) = node.get(key) else { continue };
+            let name = helper.as_str().or_else(|| helper.get("name").and_then(Value::as_str));
+            if !name.is_some_and(|n| !n.ends_with(".py") || files.contains(n)) { return false; }
+            if let Some(sources) = helper.get("args").and_then(|args| args.get("files")) {
+                let present = match sources {
+                    Value::String(path) => files.contains(path.as_str()),
+                    Value::Sequence(paths) => paths.iter().all(|v| v.as_str().is_some_and(|p| files.contains(p))),
+                    _ => false,
+                };
+                if !present { return false; }
+            }
+        }
+        true
+    }
+
+    fn valid_cases(cases: &Value, files: &HashSet<&str>) -> bool {
+        cases.as_sequence().is_some_and(|items| !items.is_empty() && items.iter().all(|case| {
+            if !helpers_present(case, files) { return false; }
+            if let Some(children) = case.get("batched") {
+                return valid_cases(children, files);
+            }
+            ["in", "out"].iter().all(|field| {
+                case.get(*field).and_then(Value::as_str).is_some_and(|path| files.contains(path))
+            })
+        }))
+    }
+
+    let paths: HashSet<_> = files.iter().filter(|f| !f.is_dir && f.symlink_target.is_none())
+        .map(|f| f.path.as_str()).collect();
+    if !paths.contains("init.yml") {
+        return false;
+    }
+    let Some(config) = std::fs::read_to_string(folder.join("init.yml")).ok()
+        .and_then(|text| serde_yaml_ng::from_str::<Value>(&text).ok()) else {
+        return false;
+    };
+    helpers_present(&config, &paths) && config.get("archive").is_none()
+        && config.get("test_cases").is_some_and(|cases| valid_cases(cases, &paths))
+        && config.get("pretest_test_cases").map_or(true, |cases| valid_cases(cases, &paths))
+}
+
 fn parse_init_archive(init_yml: &str) -> Option<String> {
     #[derive(serde::Deserialize)]
     struct Init {

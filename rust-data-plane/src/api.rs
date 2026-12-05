@@ -175,7 +175,8 @@ async fn problem_readiness(
     {
         crate::db::cache_tree(&s.db, code, &before, canonical.as_deref(), false).await?;
     }
-    let matched_generation = if canonical.is_some() {
+    let usable = canonical.is_some() || scanner::has_complete_loose_tests(&folder, &scan.files);
+    let matched_generation = if usable {
         crate::db::ready_snapshot_matches_scan(&s.db, problem_external_id, &scan).await?
     } else {
         None
@@ -193,7 +194,6 @@ async fn problem_readiness(
     // canonical archive is usable NOW — dirty flags and pending snapshots are
     // background backup concerns that must never block grading. Only a folder
     // that cannot be scanned (corrupt/locked) stays partial.
-    let usable = canonical.is_some();
     Ok(ProblemReadyResponse {
         ready: usable,
         local_status: if usable { "present".to_string() } else { "partial".to_string() },

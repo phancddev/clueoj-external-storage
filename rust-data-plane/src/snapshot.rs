@@ -248,15 +248,12 @@ impl SnapshotManager {
 
         let folder = paths::safe_problem_folder(problem_root, &scan.code)?;
         let mkey = manifest_key(problem_id, generation);
-        let canonical_download_path =
-            scanner::canonical_download_path_from_folder(&folder, &scan.files).ok_or_else(
-                || {
-                    AppError::ManifestIntegrity(
-                        "problem folder must contain init.yml with an existing canonical archive"
-                            .to_string(),
-                    )
-                },
-            )?;
+        let canonical_download_path = scanner::canonical_download_path_from_folder(&folder, &scan.files);
+        if canonical_download_path.is_none() && !scanner::has_complete_loose_tests(&folder, &scan.files) {
+            return Err(AppError::ManifestIntegrity(
+                "expected an existing canonical archive or a complete loose test set".into(),
+            ));
+        }
         self.prepare_snapshot_upload(snapshot_id, problem_id, scan, &mkey)
             .await?;
 
@@ -293,7 +290,7 @@ impl SnapshotManager {
             generation,
             created_at: now,
             files: manifest_files.clone(),
-            canonical_download_path: Some(canonical_download_path),
+            canonical_download_path,
             total_bytes,
             file_count: manifest_files.len() as i64,
         };
@@ -317,6 +314,7 @@ impl SnapshotManager {
             fencing_token,
             expected_dirty_version,
             &manifest_files,
+            manifest.canonical_download_path.is_some(),
             manifest_files.len() as i64,
             total_bytes,
             &mkey,
@@ -460,6 +458,7 @@ impl SnapshotManager {
         fencing_token: i64,
         expected_dirty_version: Option<i64>,
         manifest_files: &[ManifestFile],
+        has_canonical_archive: bool,
         file_count: i64,
         total_bytes: u64,
         manifest_key: &str,
@@ -499,7 +498,7 @@ impl SnapshotManager {
         let ready = sqlx::query(
             r#"UPDATE snapshots
                SET state = 'ready', completed_at = now(),
-                   file_count = $2, total_bytes = $3, manifest_key = $4
+                   file_count = $2, total_bytes = $3, manifest_key = $4, has_canonical_archive = $7
                WHERE id = $1 AND problem_id = $5 AND generation = $6 AND state = 'verifying'"#,
         )
         .bind(snapshot_id)
@@ -508,6 +507,7 @@ impl SnapshotManager {
         .bind(manifest_key)
         .bind(problem_id)
         .bind(generation)
+        .bind(has_canonical_archive)
         .execute(&mut *tx)
         .await?;
         if ready.rows_affected() != 1 {
