@@ -668,10 +668,10 @@ export async function upsertProblemUsage(pool: Pool, externalId: string, usage: 
        auxiliary_bytes = EXCLUDED.auxiliary_bytes,
        file_count = EXCLUDED.file_count,
        local_status = EXCLUDED.local_status,
-       r2_status = EXCLUDED.r2_status,
-       snapshot_generation = EXCLUDED.snapshot_generation,
-       orphan_bytes = EXCLUDED.orphan_bytes,
-       referenced_bytes = EXCLUDED.referenced_bytes,
+       r2_status = CASE WHEN $15::boolean THEN EXCLUDED.r2_status ELSE problem_usage.r2_status END,
+       snapshot_generation = CASE WHEN $16::boolean THEN EXCLUDED.snapshot_generation ELSE problem_usage.snapshot_generation END,
+       orphan_bytes = CASE WHEN $17::boolean THEN EXCLUDED.orphan_bytes ELSE problem_usage.orphan_bytes END,
+       referenced_bytes = CASE WHEN $18::boolean THEN EXCLUDED.referenced_bytes ELSE problem_usage.referenced_bytes END,
        last_accessed_at = COALESCE(EXCLUDED.last_accessed_at, problem_usage.last_accessed_at),
        observed_at = EXCLUDED.observed_at,
        stale = false
@@ -690,6 +690,10 @@ export async function upsertProblemUsage(pool: Pool, externalId: string, usage: 
       usage.referenced_bytes ?? 0,
       usage.last_accessed_at ?? null,
       usage.observed_at ?? null,
+      usage.r2_status !== undefined,
+      usage.snapshot_generation !== undefined,
+      usage.orphan_bytes !== undefined,
+      usage.referenced_bytes !== undefined,
     ],
   );
   return rowToProblemUsage(rows[0]);
