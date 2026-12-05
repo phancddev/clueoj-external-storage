@@ -31,6 +31,7 @@ function syncRow(id: string, seconds: number) {
     p_observed_at: t(seconds),
     pu_observed_at: t(seconds),
     updated_at: t(seconds),
+    cursor_timestamp: t(seconds).toISOString(),
   };
 }
 
