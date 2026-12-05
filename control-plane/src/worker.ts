@@ -26,7 +26,7 @@ export class JobWorker {
     // restore never queues behind snapshot/evict/backfill bulk work; the rest
     // claim any job, restores first, so idle bulk slots still help drain them.
     const total = this.ctx.env.workerConcurrency;
-    const reserved = Math.min(this.ctx.env.restoreReservedConcurrency, total);
+    const reserved = Math.min(this.ctx.env.restoreReservedConcurrency, total - 1);
     this.running = Promise.all(
       Array.from({ length: total }, (_, i) => this.loop(i < reserved ? 'restore' : 'bulk')),
     ).then(() => undefined);
