@@ -1961,7 +1961,9 @@ export async function getSyncChanges(
   const sql = `
     SELECT p.*, pu.*,
       p.observed_at AS p_observed_at, pu.observed_at AS pu_observed_at,
-      GREATEST(p.observed_at, pu.observed_at) AS updated_at
+      GREATEST(p.observed_at, pu.observed_at) AS updated_at,
+      to_char(GREATEST(p.observed_at, pu.observed_at) AT TIME ZONE 'UTC',
+              'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_timestamp
     FROM problems p
     LEFT JOIN problem_usage pu ON pu.problem_id = p.external_id
     ${cursorCond}
@@ -1974,7 +1976,7 @@ export async function getSyncChanges(
   let next_cursor: string | null = null;
   if (changes.length > 0) {
     const last = rows[Math.min(limit, rows.length) - 1];
-    next_cursor = encodeCursor({ updated_at: toRfc3339(last.updated_at), external_id: String(last.external_id) });
+    next_cursor = encodeCursor({ updated_at: last.cursor_timestamp, external_id: String(last.external_id) });
   }
   return { schema_version: 1, changes, next_cursor, has_more };
 }
