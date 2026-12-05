@@ -31,6 +31,9 @@ describe.runIf(enabled)('PostgreSQL concurrency contracts', () => {
       '008_snapshot_retention_gc.sql',
       '009_passive_local_eviction.sql',
       '010_snapshot_backoff_job_retention.sql',
+      '011_fix_snapshot_backoff_classification.sql',
+      '012_problem_tree_cache.sql',
+      '013_snapshot_retry_version.sql',
     ]) {
       if (name === '008_snapshot_retention_gc.sql') {
         await pool.query(
@@ -651,6 +654,8 @@ describe.runIf(enabled)('PostgreSQL concurrency contracts', () => {
     const round = await pool.query(`SELECT snapshot_schedule_round FROM problem_usage WHERE problem_id = $1`, [id]);
     expect(round.rows[0].snapshot_schedule_round).toBe('1');
     await pool.query(`DELETE FROM jobs WHERE id = ANY($1::uuid[])`, [[first.scan_job_id, first.snapshot_job_id]]);
+    expect(await db.scheduleAutoSnapshotJobs(pool, problem, 'test')).toBeNull();
+    await pool.query("UPDATE problem_usage SET snapshot_retry_at = now() - interval '1 second' WHERE problem_id = $1", [id]);
     const second = (await db.scheduleAutoSnapshotJobs(pool, problem, 'test'))!;
     expect((await db.getJob(pool, second.snapshot_job_id))!.idempotency_key).not.toBe(before.idempotency_key);
   });

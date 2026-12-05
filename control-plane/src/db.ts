@@ -266,9 +266,10 @@ export async function scheduleAutoSnapshotJobs(pool: Pool, problem: ProblemT, ac
   const { rows } = await pool.query(
     `SELECT snapshot_schedule_round::text AS round,
        (snapshot_failure_count >= $2 AND last_snapshot_failed_at >
-         now() - ($3::double precision * interval '1 millisecond')) AS parked
+         now() - ($3::double precision * interval '1 millisecond')
+        OR (retry_dirty_version = $4 AND snapshot_retry_at > now())) AS parked
      FROM problem_usage WHERE problem_id = $1`,
-    [problem.external_id, config.permanentFailureThreshold, config.snapshotBackoffIntervalMs],
+    [problem.external_id, config.permanentFailureThreshold, config.snapshotBackoffIntervalMs, dirtyVersion],
   );
   // Catalog reconciliation also calls this helper directly.
   if (rows[0]?.parked === true) return null;
@@ -301,6 +302,7 @@ export async function scheduleDirtySnapshotBatch(pool: Pool, actor: string, limi
      JOIN problem_usage pu ON pu.problem_id = p.external_id
      WHERE p.catalog_state IN ('present', 'mirror')
        AND pu.local_status = 'present'
+       AND (pu.retry_dirty_version IS DISTINCT FROM p.dirty_version OR pu.snapshot_retry_at IS NULL OR pu.snapshot_retry_at <= now())
        AND (pu.snapshot_failure_count < $2
          OR pu.last_snapshot_failed_at IS NULL
          OR pu.last_snapshot_failed_at <= now() - ($3::double precision * interval '1 millisecond'))

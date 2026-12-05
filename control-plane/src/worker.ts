@@ -163,7 +163,7 @@ export class JobWorker {
     if (state !== 'ready') {
       const row = await db.getSnapshotByGeneration(this.ctx.pool, problem.external_id, job.target_generation);
       throw new RustError(500, JSON.stringify({
-        error_code: row?.error_code ?? 'snapshot_failed',
+        code: row?.error_code ?? 'snapshot_failed',
         message: row?.error_message ?? `snapshot state: ${state}`,
       }));
     }
