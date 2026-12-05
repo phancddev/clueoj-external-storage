@@ -77,7 +77,7 @@ class EnsureReadyPool {
     const dashboardUser = dashboardUserResult(sql, params);
     if (dashboardUser) return dashboardUser;
     if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [], rowCount: 0 };
-    if (sql.includes('SET last_accessed_at = now()')) {
+    if (sql.includes('SET last_accessed_at = clock_timestamp()')) {
       this.accessTouches += 1;
       return { rows: [], rowCount: 1 };
     }
