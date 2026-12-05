@@ -11,7 +11,7 @@ import {
   isDashboardSessionActive, verifyDashboardCredentials,
 } from './dashboard-users.js';
 import {
-  LoginRequest, LoginResponse, ReconcileRequest, SyncChangesResponse, Paginated,
+  LoginRequest, LoginResponse, CatalogCompletion, ReconcileRequest, SyncChangesResponse, Paginated,
   Problem, ProblemUsage, ProblemFilesResponse, OrganizationUsage, Snapshot, Job, Orphan, AuditEvent,
   DownloadBatchRequest, DownloadBatchResponse, DownloadRequest, DownloadResponse, HealthResponse, Volume, AcceptedJobResponse,
   DirtyProblemRequest, EnsureReadyResponse,
@@ -319,7 +319,7 @@ export async function buildRoutes(app: FastifyInstance, ctx: AppContext): Promis
   // ======================================================================
   // CATALOG / RECONCILE
   // ======================================================================
-  app.post('/api/v1/catalog/problems:reconcile', { schema: { body: ReconcileRequest } }, async (req, reply) => {
+  const reconcilePage = (complete: boolean) => async (req: FastifyRequest, reply: FastifyReply) => {
     if (!requireScopes(req, reply, 'mutate')) return;
     const body = req.body as { problems: Array<Record<string, unknown>> };
     if (!body?.problems || !Array.isArray(body.problems)) {
@@ -356,7 +356,7 @@ export async function buildRoutes(app: FastifyInstance, ctx: AppContext): Promis
           p.schemaVersion,
         );
       }
-      const missing = await db.markMissingOutsideCatalog(ctx.pool, catalogProblems.map((p) => p.externalId));
+      const missing = complete ? await db.markMissingOutsideCatalog(ctx.pool, catalogProblems.map((p) => p.externalId)) : 0;
       // The rust data plane re-scans every problem folder during reconcile
       // (6k+ folders, ~10 minutes) and already self-heals the same
       // projections on startup and on its periodic loop. Calling it inline
@@ -365,7 +365,7 @@ export async function buildRoutes(app: FastifyInstance, ctx: AppContext): Promis
       // which is how problems ended up with no R2 snapshot at all. Skip the
       // rescan here; per-problem usage comes from the catalog and the sync
       // projection, and backups are what this endpoint must schedule.
-      await db.clearDirtyForMissingLocal(ctx.pool);
+      if (complete) await db.clearDirtyForMissingLocal(ctx.pool);
       let scheduledBackups = 0;
       for (const catalog of catalogProblems) {
         if (catalog.catalogState !== 'present') continue;
@@ -392,6 +392,16 @@ export async function buildRoutes(app: FastifyInstance, ctx: AppContext): Promis
     } catch (err) {
       reply.code(502).send({ code: 'rust_error', message: (err as Error).message, retryable: true, request_id: getRequestId(req) });
     }
+  };
+  app.post('/api/v1/catalog/problems:reconcile', { schema: { body: ReconcileRequest } }, reconcilePage(true));
+  app.post('/api/v1/catalog/reconcile/page', { schema: { body: ReconcileRequest } }, reconcilePage(false));
+  app.post('/api/v1/catalog/reconcile/complete', { schema: { body: CatalogCompletion } }, async (req, reply) => {
+    if (!requireScopes(req, reply, 'mutate')) return;
+    const body = req.body as { external_ids: string[]; started_at: string };
+    const missing = await db.markMissingOutsideCatalog(ctx.pool, body.external_ids, body.started_at);
+    await db.clearDirtyForMissingLocal(ctx.pool);
+    await audit(ctx, req, 'catalog.reconcile.completed', { metadata: { count: body.external_ids.length, missing } });
+    return reply.send({ missing });
   });
 
   app.post('/api/v1/catalog/snapshots:schedule', async (req, reply) => {

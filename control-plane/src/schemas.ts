@@ -324,6 +324,10 @@ export const ReconcileRequest = Type.Object({
     schema_version: Type.Optional(Type.Integer({ minimum: 1 })),
   })),
 });
+export const CatalogCompletion = Type.Object({
+  external_ids: Type.Array(Type.String({ minLength: 1 }), { uniqueItems: true }),
+  started_at: Rfc3339,
+});
 export type ReconcileRequestT = Static<typeof ReconcileRequest>;
 
 export const ReconcileResult = Type.Object({

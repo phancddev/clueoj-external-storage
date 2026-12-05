@@ -169,7 +169,7 @@ export async function upsertProblem(
   }
 }
 
-export async function markMissingOutsideCatalog(pool: Pool, externalIds: string[]): Promise<number> {
+export async function markMissingOutsideCatalog(pool: Pool, externalIds: string[], startedAt?: string): Promise<number> {
   if (externalIds.length === 0) return 0;
   // A full reconcile lists every OJ problem, so anything absent here has been
   // deleted on the OJ. Mark them as tombstones (not "missing"): the delete
@@ -180,8 +180,9 @@ export async function markMissingOutsideCatalog(pool: Pool, externalIds: string[
     `UPDATE problems
      SET catalog_state = 'deleted', observed_at = now(), stale = false
      WHERE catalog_state IN ('present', 'mirror', 'missing')
-       AND NOT (external_id = ANY($1::text[]))`,
-    [externalIds],
+       AND NOT (external_id = ANY($1::text[]))
+       AND ($2::timestamptz IS NULL OR observed_at <= $2)`,
+    [externalIds, startedAt ?? null],
   );
   return rowCount ?? 0;
 }
